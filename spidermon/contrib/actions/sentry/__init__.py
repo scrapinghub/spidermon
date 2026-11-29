@@ -1,11 +1,14 @@
 import logging
 
-from sentry_sdk import configure_scope
+import sentry_sdk
 from sentry_sdk.client import Client
 from slugify import slugify
 
 from spidermon import Action
 from spidermon.exceptions import NotConfigured
+
+# sentry-sdk < 2.0 has no new_scope
+new_scope = getattr(sentry_sdk, "new_scope", None) or sentry_sdk.push_scope  # type: ignore[attr-defined,unused-ignore]
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +109,7 @@ class SendSentryMessage(Action):
     def send_message(self, message):
         sentry_client = Client(dsn=self.sentry_dsn, environment=self.environment)
 
-        with configure_scope() as scope:
+        with new_scope() as scope:
             tags = self.get_tags(message)
             for key, val in tags.items():
                 scope.set_tag(key, val)
