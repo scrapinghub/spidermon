@@ -1,14 +1,11 @@
 import logging
 
-import sentry_sdk
 from sentry_sdk.client import Client
+from sentry_sdk.scope import Scope
 from slugify import slugify
 
 from spidermon import Action
 from spidermon.exceptions import NotConfigured
-
-# sentry-sdk < 2.0 has no new_scope
-new_scope = getattr(sentry_sdk, "new_scope", None) or sentry_sdk.push_scope  # type: ignore[attr-defined,unused-ignore]
 
 logger = logging.getLogger(__name__)
 
@@ -109,37 +106,37 @@ class SendSentryMessage(Action):
     def send_message(self, message):
         sentry_client = Client(dsn=self.sentry_dsn, environment=self.environment)
 
-        with new_scope() as scope:
-            tags = self.get_tags(message)
-            for key, val in tags.items():
-                scope.set_tag(key, val)
+        scope = Scope()
+        tags = self.get_tags(message)
+        for key, val in tags.items():
+            scope.set_tag(key, val)
 
-            scope.set_extra("job_link", message.get("job_link", ""))
-            scope.set_extra("spider_name", message.get("spider_name", ""))
-            scope.set_extra("items_count", message.get("items_count", 0))
+        scope.set_extra("job_link", message.get("job_link", ""))
+        scope.set_extra("spider_name", message.get("spider_name", ""))
+        scope.set_extra("items_count", message.get("items_count", 0))
 
-            scope.set_extra(
-                "passed_monitors_count",
-                message.get("passed_monitors_count", 0),
-            )
-            scope.set_extra(
-                "failed_monitors_count",
-                message.get("failed_monitors_count", 0),
-            )
+        scope.set_extra(
+            "passed_monitors_count",
+            message.get("passed_monitors_count", 0),
+        )
+        scope.set_extra(
+            "failed_monitors_count",
+            message.get("failed_monitors_count", 0),
+        )
 
-            scope.set_extra("failed_monitors", message.get("failed_monitors", []))
+        scope.set_extra("failed_monitors", message.get("failed_monitors", []))
 
-            sentry_client.capture_event(
-                event={
-                    "message": "{title} \n {description}".format(
-                        title=message.get("title"),
-                        description=message.get("failure_reasons", ""),
-                    ),
-                    "level": self.sentry_log_level,
-                    "fingerprint": [message.get("title")],
-                },
-                scope=scope,
-            )
+        sentry_client.capture_event(
+            event={
+                "message": "{title} \n {description}".format(
+                    title=message.get("title"),
+                    description=message.get("failure_reasons", ""),
+                ),
+                "level": self.sentry_log_level,
+                "fingerprint": [message.get("title")],
+            },
+            scope=scope,
+        )
         logger.info("Notification sent to the sentry dashboard!!")
 
         sentry_client.close()
