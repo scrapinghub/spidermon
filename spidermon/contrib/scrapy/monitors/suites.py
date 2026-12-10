@@ -11,6 +11,8 @@ from .monitors import (
     ItemValidationMonitor,
     PeriodicExecutionTimeMonitor,
     PeriodicItemCountMonitor,
+    RequestsPerItemCloseMonitor,
+    RequestsPerItemMonitor,
     RetryCountMonitor,
     SuccessfulRequestsMonitor,
     TotalRequestsMonitor,
@@ -35,6 +37,7 @@ class SpiderCloseMonitorSuite(MonitorSuite):
     * :class:`.monitors.DownloaderExceptionMonitor`
     * :class:`.monitors.SuccessfulRequestsMonitor`
     * :class:`.monitors.TotalRequestsMonitor`
+    * :class:`.monitors.RequestsPerItemCloseMonitor`
 
     You can easily enable this monitor *after* enabling Spidermon::
 
@@ -55,6 +58,7 @@ class SpiderCloseMonitorSuite(MonitorSuite):
         DownloaderExceptionMonitor,
         SuccessfulRequestsMonitor,
         TotalRequestsMonitor,
+        RequestsPerItemCloseMonitor,
     ]
 
 
@@ -90,3 +94,24 @@ class PeriodicItemCountMonitorSuite(MonitorSuite):
     """
 
     monitors: ClassVar[list[type]] = [PeriodicItemCountMonitor]
+
+
+class PeriodicRequestsPerItemMonitorSuite(MonitorSuite):
+    """Periodic requests per item monitor suite.
+
+    This Monitor Suite implements the following monitors:
+
+    * :class:`.monitors.RequestsPerItemMonitor`
+
+    It does nothing unless ``SPIDERMON_MAX_REQUESTS_PER_ITEM`` is set, and it
+    only fails after ``SPIDERMON_REQUESTS_PER_ITEM_MAX_BREACHES`` (default
+    ``4``) consecutive checks over the limit. You can easily enable this
+    monitor *after* enabling Spidermon::
+
+            SPIDERMON_MAX_REQUESTS_PER_ITEM = 1
+            SPIDERMON_PERIODIC_MONITORS = {
+                'spidermon.contrib.scrapy.monitors.PeriodicRequestsPerItemMonitorSuite': # check time in seconds,
+            }
+    """
+
+    monitors: ClassVar[list[type]] = [RequestsPerItemMonitor]
