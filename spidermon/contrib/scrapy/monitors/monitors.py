@@ -19,6 +19,10 @@ SPIDERMON_MAX_EXECUTION_TIME = "SPIDERMON_MAX_EXECUTION_TIME"
 SPIDERMON_MAX_RETRIES = "SPIDERMON_MAX_RETRIES"
 SPIDERMON_MIN_SUCCESSFUL_REQUESTS = "SPIDERMON_MIN_SUCCESSFUL_REQUESTS"
 SPIDERMON_MAX_REQUESTS_ALLOWED = "SPIDERMON_MAX_REQUESTS_ALLOWED"
+SPIDERMON_MAX_REQUESTS_PER_ITEM = "SPIDERMON_MAX_REQUESTS_PER_ITEM"
+SPIDERMON_MAX_REQUESTS_PER_ITEM_AT_CLOSE = "SPIDERMON_MAX_REQUESTS_PER_ITEM_AT_CLOSE"
+SPIDERMON_REQUESTS_PER_ITEM_MAX_BREACHES = "SPIDERMON_REQUESTS_PER_ITEM_MAX_BREACHES"
+REQUESTS_PER_ITEM_BREACHES_STAT = "spidermon_requests_per_item/consecutive_breaches"
 SPIDERMON_JOBS_COMPARISON = "SPIDERMON_JOBS_COMPARISON"
 SPIDERMON_JOBS_COMPARISON_STATES = "SPIDERMON_JOBS_COMPARISON_STATES"
 SPIDERMON_JOBS_COMPARISON_TAGS = "SPIDERMON_JOBS_COMPARISON_TAGS"
@@ -356,6 +360,107 @@ class TotalRequestsMonitor(BaseScrapyMonitor):
             return
         msg = f"Too many ({requests}) requests"
         self.assertLessEqual(requests, threshold, msg=msg)
+
+
+def _requests_per_item(stats):
+    """Return ``(requests, items, ratio)``, or ``None`` if no request was made.
+
+    A spider that made requests but scraped no items counts as ``requests``
+    requests per item.
+    """
+    requests = stats.get("downloader/request_count", 0)
+    if not requests:
+        return None
+    items = stats.get("item_scraped_count", 0)
+    return requests, items, requests / max(items, 1)
+
+
+@monitors.name("Requests Per Item Monitor")
+class RequestsPerItemMonitor(BaseScrapyMonitor):
+    """Check that the spider does not make too many requests per scraped item
+    during the crawl.
+
+    It is meant to run periodically (see
+    :class:`.suites.PeriodicRequestsPerItemMonitorSuite`), for example to close
+    the spider on a retry loop while the job is still running.
+
+    You can configure it using these settings:
+
+    * ``SPIDERMON_MAX_REQUESTS_PER_ITEM``: the check is over the limit if
+      ``downloader/request_count`` divided by ``item_scraped_count`` is greater
+      than this value. For example, ``1`` allows at most one request per item.
+      A spider that made requests but has scraped no items yet counts as
+      ``request_count`` requests per item. The default is unset, which disables
+      the monitor. A value of ``0`` or lower also disables it.
+
+    * ``SPIDERMON_REQUESTS_PER_ITEM_MAX_BREACHES``: the monitor only fails once
+      the check has been over the limit this many times *in a row*. Going back
+      under the limit resets the count. The default is ``4``.
+
+    .. note::
+        Early in a crawl, requests for listing pages may be made before any
+        item is scraped. Use a long enough interval, or enough breaches, to
+        avoid false failures.
+    """
+
+    @monitors.name("Should not exceed the maximum requests per item")
+    def test_requests_per_item(self):
+        threshold = self.crawler.settings.getfloat(SPIDERMON_MAX_REQUESTS_PER_ITEM, 0)
+        if threshold <= 0:
+            return
+        max_breaches = max(
+            self.crawler.settings.getint(SPIDERMON_REQUESTS_PER_ITEM_MAX_BREACHES, 4),
+            1,
+        )
+        stats = self.crawler.stats
+        current = _requests_per_item(self.stats)
+        if current is None or current[2] <= threshold:
+            stats.set_value(REQUESTS_PER_ITEM_BREACHES_STAT, 0)
+            return
+        requests, items, ratio = current
+        breaches = stats.get_value(REQUESTS_PER_ITEM_BREACHES_STAT, 0) + 1
+        stats.set_value(REQUESTS_PER_ITEM_BREACHES_STAT, breaches)
+        msg = (
+            f"Too many requests per item ({ratio:.2f}, {requests} requests for "
+            f"{items} items, the maximum is {threshold:g}) in {breaches} "
+            f"consecutive checks, the limit is {max_breaches}"
+        )
+        self.assertLess(breaches, max_breaches, msg=msg)
+
+
+@monitors.name("Requests Per Item Close Monitor")
+class RequestsPerItemCloseMonitor(BaseScrapyMonitor):
+    """Check the final number of requests per scraped item when the spider closes.
+
+    You can configure it using the ``SPIDERMON_MAX_REQUESTS_PER_ITEM_AT_CLOSE``
+    setting: the monitor fails if ``downloader/request_count`` divided by
+    ``item_scraped_count`` is greater than that value. This is separate from
+    ``SPIDERMON_MAX_REQUESTS_PER_ITEM``, which is used by
+    :class:`RequestsPerItemMonitor`, so the final limit can be stricter than
+    the one used to close a running spider. A spider that made requests but
+    scraped no items counts as ``request_count`` requests per item.
+
+    The default is unset, which disables the monitor. A value of ``0`` or lower
+    also disables it.
+    """
+
+    @monitors.name("Should not exceed the maximum requests per item at close")
+    def test_requests_per_item_at_close(self):
+        threshold = self.crawler.settings.getfloat(
+            SPIDERMON_MAX_REQUESTS_PER_ITEM_AT_CLOSE,
+            0,
+        )
+        if threshold <= 0:
+            return
+        current = _requests_per_item(self.stats)
+        if current is None:
+            return
+        requests, items, ratio = current
+        msg = (
+            f"Too many requests per item ({ratio:.2f}, {requests} requests for "
+            f"{items} items, the maximum is {threshold:g})"
+        )
+        self.assertLessEqual(ratio, threshold, msg=msg)
 
 
 @monitors.name("Item Validation Monitor")
